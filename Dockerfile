@@ -1,11 +1,13 @@
-FROM phusion/baseimage:jammy-1.0.1 AS base
+FROM phusion/baseimage:jammy-1.0.5 AS base
 
 ENV LC_ALL C.UTF-8
 
 ARG PHP_VERSION=8.2
 
-RUN add-apt-repository ppa:ondrej/php \
- && add-apt-repository ppa:ondrej/nginx \
+RUN curl -fsSLo /tmp/debsuryorg-archive-keyring.deb https://packages.sury.org/debsuryorg-archive-keyring.deb \
+ && dpkg -i /tmp/debsuryorg-archive-keyring.deb \
+ && rm /tmp/debsuryorg-archive-keyring.deb \
+ && echo "deb [signed-by=/usr/share/keyrings/debsuryorg-archive-keyring.gpg] https://packages.sury.org/php/ $(lsb_release -sc) main" > /etc/apt/sources.list.d/php.list \
  && install_clean \
       gettext \
       nginx \
@@ -21,7 +23,7 @@ RUN add-apt-repository ppa:ondrej/php \
 
 # Ensure security certificates are up to date
 RUN apt-get update \
- && apt-get install -y --reinstall ca-certificates\ 
+ && apt-get install -y --reinstall ca-certificates \
  && update-ca-certificates
 
 WORKDIR /var/www/html
