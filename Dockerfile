@@ -56,4 +56,4 @@ RUN mkdir /etc/service/nginx
 COPY deploy/services/nginx.sh /etc/service/nginx/run
 
 VOLUME /var/www/html/storage
-EXPOSE 80 443
+EXPOSE 80
