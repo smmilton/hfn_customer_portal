@@ -9,11 +9,13 @@ services:
     restart: always
     tty: true
     ports:
-      - "80:80"
-      - "443:443"
+      # HTTP only: TLS is terminated by the reverse proxy in front of the portal.
+      # If the proxy runs on this host, set PORTAL_HTTP_BIND=127.0.0.1:80 in .env
+      # so the portal cannot be reached around it.
+      - "${PORTAL_HTTP_BIND:-80}:80"
     volumes:
-      - ./data/certbot/conf:/etc/letsencrypt
-      - ./data/certbot/www:/var/www/certbot
+      # Mounted so the HTTP-only nginx config also applies to images pulled from Docker Hub.
+      - ./deploy/conf/nginx/sonar-customerportal.template:/etc/nginx/conf.d/customerportal.template:ro
       - ./public/assets/img/logo.png:/var/www/html/public/assets/img/logo.png
       - ./public/assets/img/cover.png:/var/www/html/public/assets/img/cover.png
       - ./public/assets/fcclabels:/var/www/html/public/assets/fcclabels
@@ -28,14 +30,6 @@ services:
   redis:
     image: redis:7.0.11-alpine
     restart: always
-
-  certbot:
-    image: certbot/certbot
-    restart: always
-    entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done;'"
-    volumes:
-      - ./data/certbot/conf:/etc/letsencrypt
-      - ./data/certbot/www:/var/www/certbot
 
   watchtower:
     image: v2tec/watchtower

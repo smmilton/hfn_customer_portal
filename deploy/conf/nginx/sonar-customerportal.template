@@ -1,32 +1,11 @@
+# Plain HTTP only. TLS is terminated by the reverse proxy in front of the portal,
+# which must pass the original Host header and set X-Forwarded-For and X-Forwarded-Proto.
 server {
-    listen 80;
-    listen [::]:80;
+    listen 80 default_server;
+    listen [::]:80 default_server;
 
     server_name ${NGINX_HOST};
     server_tokens off;
-
-    add_header X-Content-Type-Options nosniff;
-
-    location / {
-        return 301 https://$host$request_uri;
-    }
-
-    location /.well-known/acme-challenge/ {
-        root /var/www/certbot;
-    }
-}
-
-server {
-    listen 443 ssl;
-    listen [::]:443 ssl;
-
-    server_name ${NGINX_HOST};
-    server_tokens off;
-    ssl_certificate /etc/letsencrypt/live/${NGINX_HOST}/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/${NGINX_HOST}/privkey.pem;
-
-    include /etc/letsencrypt/options-ssl-nginx.conf;
-    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
     root /var/www/html/public;
     index index.php;

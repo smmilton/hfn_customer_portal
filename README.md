@@ -6,13 +6,13 @@ This is a prebuilt and self-hosted customer portal for [Sonar](https://sonar.sof
 
 ## Quick start
 
-These instructions will get you set up and running with SSL through [LetsEncrypt](https://letsencrypt.org) as well as automatic updates provided by [Watchtower](https://github.com/v2tec/watchtower).
+These instructions will get you set up and running over plain HTTP on port 80, behind a TLS-terminating reverse proxy that you provide, with automatic updates provided by [Watchtower](https://github.com/v2tec/watchtower). The portal does not request or manage TLS certificates itself.
 
 **_If you are a current Sonar customer, and you need assistance with any part of this process, please don't hesitate to reach out to support@sonar.software for help. We are more than happy to help you get your portal setup!_**
 
 You'll need a machine running Ubuntu 18 or 22 x64. **Please note that the customer portal will not work Ubuntu 19, as Docker is currently unsupported.** The installation script currently assumes a Debian-based distro. We recommend a minimum of 2 vCPUs, at least 2GB of RAM, and at least 25 GB of storage.
 
-It will need a public facing IP address and a valid domain name pointing to it (e.g. portal.myisp.com).
+It will need a TLS reverse proxy (load balancer, nginx, HAProxy, Traefik, Caddy, a CDN, etc.) that holds the certificate for your portal domain (e.g. portal.myisp.com) and forwards requests to this server on HTTP port 80. The proxy must pass the original `Host` header through and set `X-Forwarded-For` and `X-Forwarded-Proto`.
 
 ## Getting started
 
@@ -59,9 +59,23 @@ The API username and API password you are prompted for are credentials for your 
 
 After the setup process is complete, your instance should be up and running. You can navigate to the settings URL (which is `/settings` on the domain you setup, e.g. `https://portal.myisp.com/settings`) and use the settings key that should have been generated for you with the installation script.
 
-## Running behind a proxy
+## Running behind the TLS proxy
 
-The standard installation expects customers to connect to the portal server directly. If you put a load balancer, reverse proxy, CDN or tunnel in front of a portal that has `TRUSTED_PROXIES_ENABLED=true` in its `.env` file (new installations do), also set `TRUSTED_PROXIES` there so the portal can see each customer's real IP address. See [UPGRADE.md](UPGRADE.md) for details.
+The portal listens on HTTP port 80 only and expects every customer to arrive through your TLS proxy. The installer sets `TRUSTED_PROXIES_ENABLED=true` and asks for `TRUSTED_PROXIES`, the addresses or CIDR ranges the proxy connects from, so the portal can see each customer's real IP address and knows the original request was HTTPS. If `TRUSTED_PROXIES` is wrong, the portal will build `http://` links and redirects, and all customers will share the same rate limits.
+
+Make sure only the proxy can reach port 80: firewall it, or if the proxy runs on the same host set `PORTAL_HTTP_BIND=127.0.0.1:80` in `.env` (if the proxy itself already listens on port 80 there, use another port, e.g. `127.0.0.1:8080`). See [UPGRADE.md](UPGRADE.md) for details on the proxy settings.
+
+Example nginx proxy location:
+
+```
+location / {
+    proxy_pass http://portal-server:80;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-Port 443;
+}
+```
 
 ## Common tasks
 

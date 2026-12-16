@@ -40,12 +40,11 @@ if [ -f .env ]; then
 
     source .env
 
-    # An existing portal keeps its current proxy handling unless .env already turned the restriction on.
-    TRUSTED_PROXIES_ENABLED="${TRUSTED_PROXIES_ENABLED:-false}"
+    TRUSTED_PROXIES_PREVIOUS="${TRUSTED_PROXIES:-}"
 fi
 
-if lsof -Pi -sTCP:LISTEN | grep -P ':(80|443)[^0-9]' >/dev/null ; then
-    read -p "Port 80 and/or 443 is currently in use. Do you wish to continue anyway? [y/N] " -i n -n 1 -r
+if lsof -Pi -sTCP:LISTEN | grep -P ':80[^0-9]' >/dev/null ; then
+    read -p "Port 80 is currently in use. Do you wish to continue anyway? [y/N] " -i n -n 1 -r
     echo
     [[ ! $REPLY =~ ^[Yy]$ ]] && exit 1;
 fi
@@ -56,30 +55,34 @@ read -ep "Enter Your API Username: " -i "${API_USERNAME:-}" API_USERNAME
 read -esp "Enter Your API Password (output will not be displayed): " API_PASSWORD
 echo
 read -ep "Enter Your Instance URL (e.g. https://example.sonar.software): " -i "${SONAR_URL:-}" SONAR_URL
-read -ep "Enter your email address: "  -i "${EMAIL_ADDRESS:-}" EMAIL_ADDRESS
 
-# New installations restrict forwarded headers to the proxies listed in TRUSTED_PROXIES.
-TRUSTED_PROXIES_ENABLED="${TRUSTED_PROXIES_ENABLED:-true}"
-if [ "$TRUSTED_PROXIES_ENABLED" = "true" ]; then
-    echo "If the portal is reached through a load balancer, reverse proxy or tunnel, enter the proxy addresses or"
-    echo "CIDR ranges to trust, comma-separated, or * if nothing but the proxy can reach the portal."
-    echo "Leave this blank if customers connect to this server directly."
-    read -ep "Trusted proxies (usually blank): " -i "${TRUSTED_PROXIES:-}" TRUSTED_PROXIES
+# The portal serves plain HTTP on port 80 and is always reached through a TLS-terminating
+# reverse proxy, so forwarded headers are trusted only from the proxies listed here.
+TRUSTED_PROXIES_ENABLED=true
+echo "The portal listens on HTTP port 80 only. Your TLS proxy must forward the original Host header"
+echo "and set X-Forwarded-For and X-Forwarded-Proto."
+echo "Enter the addresses or CIDR ranges the proxy connects to the portal from, comma-separated."
+echo "If the proxy runs on this host, that is usually the Docker bridge network, e.g. 172.16.0.0/12."
+echo "Use * only if nothing but the proxy can reach port 80 on this server."
+TRUSTED_PROXIES=""
+until [ -n "$TRUSTED_PROXIES" ]; do
+    read -ep "Trusted proxies: " -i "${TRUSTED_PROXIES_PREVIOUS:-}" TRUSTED_PROXIES
     # .env is sourced on the next run, where an unquoted space would end the value.
     TRUSTED_PROXIES="${TRUSTED_PROXIES//[[:space:]]/}"
-fi
+done
+read -ep "Address to publish port 80 on (e.g. 127.0.0.1:80 if the proxy is on this host, or 80 for all interfaces): " -i "${PORTAL_HTTP_BIND:-80}" PORTAL_HTTP_BIND
 
 TRIMMED_SONAR_URL=$(echo "$SONAR_URL" | sed 's:/*$::')
 
-cat <<- EOF > ".env"
-        APP_KEY=$APP_KEY
-        NGINX_HOST=$NGINX_HOST
-        API_USERNAME=$API_USERNAME
-        API_PASSWORD=$API_PASSWORD
-        SONAR_URL=$TRIMMED_SONAR_URL
-        EMAIL_ADDRESS=$EMAIL_ADDRESS
-        TRUSTED_PROXIES_ENABLED=$TRUSTED_PROXIES_ENABLED
-        TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
+cat << EOF > ".env"
+APP_KEY=$APP_KEY
+NGINX_HOST=$NGINX_HOST
+API_USERNAME=$API_USERNAME
+API_PASSWORD=$API_PASSWORD
+SONAR_URL=$TRIMMED_SONAR_URL
+TRUSTED_PROXIES_ENABLED=$TRUSTED_PROXIES_ENABLED
+TRUSTED_PROXIES=$TRUSTED_PROXIES
+PORTAL_HTTP_BIND=$PORTAL_HTTP_BIND
 EOF
 
 export APP_KEY
@@ -87,34 +90,8 @@ export NGINX_HOST
 export API_USERNAME
 export API_PASSWORD
 export SONAR_URL
-export EMAIL_ADDRESS
 
 docker pull sonarsoftware/customerportal:stable
-
-echo "### Deleting old certificate for $NGINX_HOST ..."
-rm -rf ./data/certbot/conf/live/$NGINX_HOST && \
-rm -rf ./data/certbot/conf/archive/$NGINX_HOST && \
-rm -rf ./data/certbot/conf/renewal/$NGINX_HOST.conf
-echo
-
-echo "### Requesting Let's Encrypt certificate for $NGINX_HOST ..."
-
-case "$EMAIL_ADDRESS" in
-  "") email_arg="--register-unsafely-without-email" ;;
-  *) email_arg="--email $EMAIL_ADDRESS" ;;
-esac
-
-docker-compose run --rm \
-    -p 80:80 \
-    -p 443:443 \
-    --entrypoint "\
-      certbot certonly --standalone \
-        $email_arg \
-        -d $NGINX_HOST \
-        --rsa-key-size 4096 \
-        --agree-tos \
-        --force-renewal" certbot
-echo
 
 docker-compose up -d
 
@@ -122,17 +99,8 @@ until [ "`docker inspect -f {{.State.Running}} sonar-customerportal`"=="true" ];
     sleep 0.1;
 done;
 
-echo "### Reconfiguring renewal method to webroot..."
-
-docker-compose run --rm \
-    --entrypoint "\
-      certbot certonly --webroot \
-        -d $NGINX_HOST \
-        -w /var/www/certbot \
-        --force-renewal" certbot
-echo
-
 echo "### The app key is: $APP_KEY";
 echo "### Back this up somewhere in case you need it."
 docker exec sonar-customerportal sh -c "/etc/my_init.d/99_init_laravel.sh && cd /var/www/html && setuser www-data php artisan sonar:settingskey"
-echo "### Navigate to https://$NGINX_HOST/settings and use the above settings key configure your portal."
+echo "### Point your TLS proxy at http://<this server>:80 for $NGINX_HOST."
+echo "### Then navigate to https://$NGINX_HOST/settings and use the above settings key configure your portal."
