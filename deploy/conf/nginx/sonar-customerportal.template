@@ -1,5 +1,5 @@
 # Plain HTTP only. TLS is terminated by the reverse proxy in front of the portal,
-# which must pass the original Host header and set X-Forwarded-For.
+# which must pass the original Host header and set X-Forwarded-For and X-Forwarded-Proto.
 server {
     listen 80 default_server;
     listen [::]:80 default_server;
@@ -20,9 +20,6 @@ server {
         fastcgi_pass unix:/run/php/php8.3-fpm.sock;
         include fastcgi_params;
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-        # Browsers always reach the portal over HTTPS via the TLS proxy, so build
-        # https:// links even if X-Forwarded-Proto is missing or not trusted.
-        fastcgi_param HTTPS on;
         client_max_body_size 8M;
     }
 }
